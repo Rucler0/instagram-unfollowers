@@ -15,10 +15,24 @@
   <div class="card" id="code-card" hidden>
     <h2>Verification code</h2>
     <p id="code-hint" class="muted"></p>
+    <div class="flash info small">
+      <strong>Got a notification on your phone instead of a code?</strong>
+      Approving that notification does <em>not</em> complete this login — this app can only accept a code.
+      Get a code one of these ways:
+      <ul>
+        <li>On the phone's login-request screen, tap <em>Try another way</em> and choose SMS or WhatsApp.</li>
+        <li>Use your authenticator app (Google Authenticator, Duo...) if you set one up.</li>
+        <li>Use an 8-digit <strong>backup code</strong>: Instagram app → Settings → Accounts Center →
+          Password and security → Two-factor authentication → your account → Additional methods → Backup codes.</li>
+      </ul>
+    </div>
     <form id="code-form">
       <label for="code">Code</label>
       <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
-      <p class="row" style="margin-top:16px"><button type="submit">Send code</button></p>
+      <p class="row" style="margin-top:16px">
+        <button type="submit">Send code</button>
+        <button type="button" class="secondary" id="cancel-button">Cancel</button>
+      </p>
       <p id="code-error" class="flash error" hidden></p>
     </form>
   </div>
@@ -43,7 +57,7 @@
   var CSRF = "{{ csrf_token() }}";
   var ORDER = ["logging_in", "fetching_following", "fetching_followers", "done"];
   var HINTS = {
-    two_factor: "Enter the code from your authenticator app or the SMS Instagram sent you.",
+    two_factor: "Your account uses two-factor authentication. Enter a code from SMS/WhatsApp, your authenticator app, or a backup code.",
     challenge_email: "Instagram sent a security code to your e-mail address. Enter it below.",
     challenge_sms: "Instagram sent a security code to your phone by SMS. Enter it below.",
     challenge: "Instagram sent you a security code (e-mail or SMS). Enter it below."
@@ -58,8 +72,12 @@
       var i = ORDER.indexOf(li.dataset.step);
       li.className = i < current ? "done" : (i === current ? "active" : "");
     });
-    if (s.following_count !== null) $("following-count").textContent = "(" + s.following_count + ")";
-    if (s.followers_count !== null) $("followers-count").textContent = "(" + s.followers_count + ")";
+    function count(got, expected) {
+      if (got === null) return expected ? "(" + expected + " on profile)" : "";
+      return "(" + got + (expected ? " of " + expected : "") + ")";
+    }
+    $("following-count").textContent = count(s.following_count, s.expected_following);
+    $("followers-count").textContent = count(s.followers_count, s.expected_followers);
 
     var awaiting = s.stage === "awaiting_code";
     $("code-card").hidden = !awaiting;
@@ -105,6 +123,11 @@
         if (!res.ok) $("code-error").textContent = res.error;
         else $("code-card").hidden = true;
       });
+  });
+
+  $("cancel-button").addEventListener("click", function () {
+    fetch("{{ url_for('cancel') }}", { method: "POST", body: new URLSearchParams({ csrf_token: CSRF }) });
+    $("code-card").hidden = true;
   });
 
   poll();

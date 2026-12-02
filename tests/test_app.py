@@ -15,8 +15,10 @@ def user(pk, username, full_name=""):
 
 
 class FakeService:
-    def __init__(self, needs_code=None, login_error=None, session=False):
+    def __init__(self, needs_code=None, login_error=None, session=False, profile=None):
         self.needs_code = needs_code
+        self.profile = profile if profile is not None else {"following": 3, "followers": 2}
+        self.expected = {}
         self.login_error = login_error
         self.session = session
         self.username = ""
@@ -40,10 +42,15 @@ class FakeService:
             raise InstagramError("No saved session found. Please log in.")
         self.username = "me"
 
-    def fetch_following(self):
+    def fetch_profile_counts(self):
+        return self.profile
+
+    def fetch_following(self, expected=None):
+        self.expected["following"] = expected
         return self.following
 
-    def fetch_followers(self):
+    def fetch_followers(self, expected=None):
+        self.expected["followers"] = expected
         return self.followers
 
     def logout(self):
@@ -150,6 +157,32 @@ def test_code_timeout(make_client):
     assert "in time" in status["error"]
 
 
+def test_cancel_while_waiting_for_code(make_client):
+    client, _ = make_client(FakeService(needs_code="two_factor"))
+    login(client)
+    wait_for(client, "awaiting_code")
+    assert client.post("/cancel", data={"csrf_token": CSRF}).get_json() == {"ok": True}
+    status = wait_for(client, "error")
+    assert "cancelled" in status["error"]
+
+
+def test_backup_code_is_passed_through(make_client):
+    service = FakeService(needs_code="two_factor")
+    received = []
+    original = service.login
+
+    def spy(username, password, code_provider):
+        return original(username, password, lambda kind: received.append(code_provider(kind)) or "123456")
+
+    service.login = spy
+    client, _ = make_client(service)
+    login(client)
+    wait_for(client, "awaiting_code")
+    client.post("/code", data={"code": "1234 5678", "csrf_token": CSRF})
+    wait_for(client, "done")
+    assert received == ["12345678"]
+
+
 def test_code_rejected_when_not_requested(make_client):
     client, _ = make_client()
     response = client.post("/code", data={"code": "123456", "csrf_token": CSRF})
@@ -220,3 +253,32 @@ def test_logout_clears_everything(make_client, tmp_path):
     assert not (tmp_path / "results_cache.json").exists()
     assert service.session is False
     assert client.get("/results").headers["Location"].endswith("/")
+
+
+def test_profile_counts_are_passed_and_complete_lists_show_no_warning(make_client):
+    client, service = make_client()
+    login(client)
+    wait_for(client, "done")
+    join_job(client)
+    assert service.expected == {"following": 3, "followers": 2}
+    assert "incomplete-warning" not in client.get("/results").get_data(as_text=True)
+
+
+def test_incomplete_lists_show_warning(make_client):
+    client, _ = make_client(FakeService(profile={"following": 10, "followers": 5}))
+    login(client)
+    status = wait_for(client, "done")
+    assert status["expected_following"] == 10
+    join_job(client)
+    page = client.get("/results").get_data(as_text=True)
+    assert "incomplete-warning" in page
+    assert "Got 3 of 10 accounts you follow" in page
+    assert "Got 2 of 5 followers" in page
+
+
+def test_missing_profile_counts_are_fine(make_client):
+    client, _ = make_client(FakeService(profile={}))
+    login(client)
+    assert wait_for(client, "done", "error")["stage"] == "done"
+    join_job(client)
+    assert "incomplete-warning" not in client.get("/results").get_data(as_text=True)

@@ -23,9 +23,21 @@
       <a class="button" href="{{ url_for('index') }}">Log in to refresh</a>
       {% endif %}
     </div>
+    {% set missing_following = (expected_following or 0) - following_count %}
+    {% set missing_followers = (expected_followers or 0) - followers_count %}
+    {% if missing_following > 0 or missing_followers > 0 %}
+    <div class="flash error small" id="incomplete-warning">
+      <strong>Instagram returned incomplete lists.</strong>
+      {% if missing_following > 0 %}Got {{ following_count }} of {{ expected_following }} accounts you follow.{% endif %}
+      {% if missing_followers > 0 %}Got {{ followers_count }} of {{ expected_followers }} followers.{% endif %}
+      A small gap is normal (deactivated or restricted accounts are counted on your profile but never listed).
+      {% if missing_followers > 0 %}Because some followers are missing, a few people in "Not following back" may actually follow you — check before unfollowing.{% endif %}
+      For a bigger gap, try <em>Refresh</em> again later.
+    </div>
+    {% endif %}
     <div class="stats">
-      <div><strong>{{ following_count }}</strong><span>Following</span></div>
-      <div><strong>{{ followers_count }}</strong><span>Followers</span></div>
+      <div><strong>{{ following_count }}{% if missing_following > 0 %}<small> / {{ expected_following }}</small>{% endif %}</strong><span>Following</span></div>
+      <div><strong>{{ followers_count }}{% if missing_followers > 0 %}<small> / {{ expected_followers }}</small>{% endif %}</strong><span>Followers</span></div>
       <div class="highlight"><strong>{{ lists.not_following_back|length }}</strong><span>Not following back</span></div>
       <div><strong>{{ lists.fans|length }}</strong><span>Fans</span></div>
     </div>
@@ -69,6 +81,7 @@
     .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
     .stats div { background: var(--bg); border-radius: 10px; padding: 12px; text-align: center; }
     .stats strong { display: block; font-size: 22px; }
+    .stats strong small { font-size: 14px; font-weight: 400; color: var(--muted); }
     .stats span { color: var(--muted); font-size: 13px; }
     .stats .highlight strong { color: var(--accent); }
     @media (max-width: 560px) { .stats { grid-template-columns: repeat(2, 1fr); } }

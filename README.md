@@ -72,6 +72,7 @@ Both are in `.gitignore`. **Log out** in the app deletes both.
 - **Run it on your own computer / home network.** Logging in from a server or VPN IP almost always triggers a "suspicious login" check.
 - **Don't refresh too often.** Once or twice a day is plenty. If you see a "limiting requests" message, wait at least 15–30 minutes.
 - If Instagram shows a "Was this you?" prompt in the app on your phone, confirm it and try again.
+- **Two-factor via phone notification:** approving the login request on your phone does not complete the login here — the app needs a *code*. On the phone's request screen tap *Try another way* (SMS/WhatsApp), use your authenticator app, or enter an 8-digit **backup code** (Settings → Accounts Center → Password and security → Two-factor authentication → Additional methods → Backup codes).
 - The server only listens on `127.0.0.1`, rejects requests for other hostnames, and protects every form with a CSRF token.
 
 ## Running the tests

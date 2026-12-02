@@ -28,6 +28,8 @@ class FakeClient:
         self.fail_login_with = None
         self.require_2fa = False
         self.account_error = None
+        self.gql_calls = []
+        self.gql_error = None
         FakeClient.instances.append(self)
 
     def set_settings(self, settings):
@@ -55,6 +57,18 @@ class FakeClient:
 
     def user_followers_v1(self, user_id, amount=0):
         return [SimpleNamespace(pk="2", username="bob", full_name=None)]
+
+    def user_info_v1(self, user_id):
+        return SimpleNamespace(following_count=3, follower_count=1)
+
+    def user_following_private_gql(self, user_id, amount=0, order=None):
+        self.gql_calls.append(order)
+        if self.gql_error:
+            raise self.gql_error
+        if order == "date_followed_latest":
+            return [SimpleNamespace(pk=1, username="alice", full_name="Alice"),
+                    SimpleNamespace(pk=5, username="eve", full_name="")]
+        return [SimpleNamespace(pk=6, username="frank", full_name="")]
 
 
 @pytest.fixture(autouse=True)
@@ -169,3 +183,48 @@ def test_logout_deletes_session(tmp_path):
 )
 def test_error_messages(exc, text):
     assert text in str(to_user_error(exc))
+
+
+def logged_in(tmp_path, configure=None):
+    make_service(tmp_path).login("me", "pw", never_called)
+    service = make_service(tmp_path, configure)
+    service.resume()
+    return service, FakeClient.instances[-1]
+
+
+def test_profile_counts(tmp_path):
+    service, _ = logged_in(tmp_path)
+    assert service.fetch_profile_counts() == {"following": 3, "followers": 1}
+
+
+def test_profile_counts_failure_is_not_fatal(tmp_path):
+    def broken(client):
+        client.user_info_v1 = lambda user_id: (_ for _ in ()).throw(PleaseWaitFewMinutes("x"))
+
+    service, _ = logged_in(tmp_path, broken)
+    assert service.fetch_profile_counts() == {}
+
+
+def test_no_fallback_when_list_is_complete(tmp_path):
+    service, client = logged_in(tmp_path)
+    assert len(service.fetch_following(expected=1)) == 1
+    assert client.gql_calls == []
+
+
+def test_fallback_merges_both_orders_without_duplicates(tmp_path):
+    service, client = logged_in(tmp_path)
+    users = service.fetch_following(expected=3)
+    assert sorted(u["username"] for u in users) == ["alice", "eve", "frank"]
+    assert client.gql_calls == ["date_followed_latest", "date_followed_earliest"]
+
+
+def test_fallback_stops_once_count_is_reached(tmp_path):
+    service, client = logged_in(tmp_path)
+    assert len(service.fetch_following(expected=2)) == 2
+    assert client.gql_calls == ["date_followed_latest"]
+
+
+def test_fallback_errors_keep_primary_result(tmp_path):
+    service, client = logged_in(tmp_path, lambda c: setattr(c, "gql_error", PleaseWaitFewMinutes("x")))
+    assert [u["username"] for u in service.fetch_following(expected=10)] == ["alice"]
+    assert client.gql_calls == ["date_followed_latest"]

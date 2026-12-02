@@ -187,22 +187,58 @@ class InstagramService:
             raise InstagramError("Not logged in.")
         return self._client
 
-    def _fetch(self, method_name: str) -> List[Dict[str, Any]]:
+    def fetch_profile_counts(self) -> Dict[str, int]:
+        """Following/follower numbers shown on the profile, used to detect incomplete lists.
+
+        Returns an empty dict if Instagram doesn't answer; this check is optional.
+        """
         client = self._require_client()
         try:
-            users = getattr(client, method_name)(str(client.user_id), amount=0)
+            info = client.user_info_v1(str(client.user_id))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not read profile counts: %s", exc)
+            return {}
+        return {"following": int(info.following_count), "followers": int(info.follower_count)}
+
+    def _fetch(self, kind: str, expected: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Fetch "following" or "followers".
+
+        Instagram sometimes stops paginating before the end of the list. When the
+        result is shorter than the profile count, the list is fetched again via
+        the private GraphQL endpoint in both sort orders and the results merged.
+        """
+        client = self._require_client()
+        user_id = str(client.user_id)
+        try:
+            users = getattr(client, f"user_{kind}_v1")(user_id, amount=0)
         except LoginRequired as exc:
             self._delete_session()
             raise to_user_error(exc) from exc
         except Exception as exc:  # noqa: BLE001
             raise to_user_error(exc) from exc
+
+        merged = {str(u.pk): u for u in users}
+        if expected and len(merged) < expected:
+            log.info("%s: got %d of %d, trying fallback", kind, len(merged), expected)
+            for order in ("date_followed_latest", "date_followed_earliest"):
+                try:
+                    extra = getattr(client, f"user_{kind}_private_gql")(user_id, amount=0, order=order)
+                except Exception as exc:  # noqa: BLE001 - fallback is best effort
+                    log.warning("%s fallback (%s) failed: %s", kind, order, exc)
+                    break
+                for user in extra:
+                    merged.setdefault(str(user.pk), user)
+                log.info("%s: %d after %s pass", kind, len(merged), order)
+                if len(merged) >= expected:
+                    break
+
         self._save_session(client)  # cookies may have been refreshed
-        return [_user_to_dict(u) for u in users]
+        return [_user_to_dict(u) for u in merged.values()]
 
-    def fetch_following(self) -> List[Dict[str, Any]]:
+    def fetch_following(self, expected: Optional[int] = None) -> List[Dict[str, Any]]:
         """Accounts the logged-in user follows."""
-        return self._fetch("user_following_v1")
+        return self._fetch("following", expected)
 
-    def fetch_followers(self) -> List[Dict[str, Any]]:
+    def fetch_followers(self, expected: Optional[int] = None) -> List[Dict[str, Any]]:
         """Accounts that follow the logged-in user."""
-        return self._fetch("user_followers_v1")
+        return self._fetch("followers", expected)

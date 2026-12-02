@@ -54,7 +54,7 @@ class Job:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self.codes: "queue.Queue[str]" = queue.Queue()
+        self.codes: "queue.Queue[Optional[str]]" = queue.Queue()  # None = cancel
         self.thread: Optional[threading.Thread] = None
         self._state: Dict[str, Any] = {}
         self.reset()
@@ -68,6 +68,8 @@ class Job:
                 "code_kind": None,
                 "following_count": None,
                 "followers_count": None,
+                "expected_following": None,
+                "expected_followers": None,
             }
 
     def update(self, **changes: Any) -> None:
@@ -145,6 +147,10 @@ def create_app(
                 code = job.codes.get(timeout=code_timeout)
             except queue.Empty:
                 raise InstagramError("No verification code was entered in time. Please start again.")
+            if code is None:  # user pressed "Cancel"
+                raise InstagramError(
+                    "Login cancelled. If you approved the login on your phone, wait a minute and log in again."
+                )
             job.update(stage="logging_in", code_kind=None, message="Checking the code...")
             return code
 
@@ -155,18 +161,25 @@ def create_app(
             else:
                 service.resume()
 
+            profile = service.fetch_profile_counts()
+            job.update(
+                expected_following=profile.get("following"),
+                expected_followers=profile.get("followers"),
+            )
+
             job.update(stage="fetching_following", message="Fetching the accounts you follow...")
-            following = service.fetch_following()
+            following = service.fetch_following(expected=profile.get("following"))
             job.update(following_count=len(following))
 
             job.update(stage="fetching_followers", message="Fetching your followers...")
-            followers = service.fetch_followers()
+            followers = service.fetch_followers(expected=profile.get("followers"))
             job.update(followers_count=len(followers))
 
             save_cache(
                 {
                     "username": service.username,
                     "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "profile_counts": profile,
                     "following": following,
                     "followers": followers,
                 }
@@ -227,6 +240,12 @@ def create_app(
         job.codes.put(value)
         return jsonify(ok=True)
 
+    @app.post("/cancel")
+    def cancel():
+        if job.snapshot()["stage"] == "awaiting_code":
+            job.codes.put(None)  # wakes the waiting login thread, which then stops
+        return jsonify(ok=True)
+
     @app.post("/refresh")
     def refresh():
         if not service.has_session():
@@ -256,12 +275,15 @@ def create_app(
         following, followers = cache["following"], cache["followers"]
         lists = {key: fn(following, followers) for key, (_label, fn) in LISTS.items()}
         fetched_at = datetime.fromisoformat(cache["fetched_at"]).astimezone()
+        profile = cache.get("profile_counts") or {}
         return render_template(
             "results.html",
             username=cache.get("username", ""),
             fetched_at=fetched_at.strftime("%Y-%m-%d %H:%M"),
             following_count=len(following),
             followers_count=len(followers),
+            expected_following=profile.get("following"),
+            expected_followers=profile.get("followers"),
             lists=lists,
             labels={key: label for key, (label, _fn) in LISTS.items()},
             has_session=service.has_session(),
