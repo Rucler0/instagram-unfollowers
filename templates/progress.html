@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Working... · Instagram Unfollowers{% endblock %}
+{% block content %}
+  <div class="card">
+    <h2 id="title">Working...</h2>
+    <p id="message" class="muted">Starting...</p>
+    <ol class="steps">
+      <li data-step="logging_in">Log in</li>
+      <li data-step="fetching_following">Fetch accounts you follow <span id="following-count" class="muted"></span></li>
+      <li data-step="fetching_followers">Fetch your followers <span id="followers-count" class="muted"></span></li>
+    </ol>
+    <p class="muted small">Large accounts can take a few minutes — requests are spaced out on purpose to stay under Instagram's limits.</p>
+  </div>
+
+  <div class="card" id="code-card" hidden>
+    <h2>Verification code</h2>
+    <p id="code-hint" class="muted"></p>
+    <form id="code-form">
+      <label for="code">Code</label>
+      <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+      <p class="row" style="margin-top:16px"><button type="submit">Send code</button></p>
+      <p id="code-error" class="flash error" hidden></p>
+    </form>
+  </div>
+
+  <div class="card" id="error-card" hidden>
+    <h2>Something went wrong</h2>
+    <p id="error-text" class="flash error"></p>
+    <a class="button secondary" href="{{ url_for('index') }}">Back</a>
+  </div>
+
+  <style>
+    .steps { padding-left: 20px; }
+    .steps li { margin: 6px 0; color: var(--muted); }
+    .steps li.active { color: var(--text); font-weight: 600; }
+    .steps li.done { color: var(--text); }
+    .steps li.done::marker { content: "✓  "; }
+  </style>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var CSRF = "{{ csrf_token() }}";
+  var ORDER = ["logging_in", "fetching_following", "fetching_followers", "done"];
+  var HINTS = {
+    two_factor: "Enter the code from your authenticator app or the SMS Instagram sent you.",
+    challenge_email: "Instagram sent a security code to your e-mail address. Enter it below.",
+    challenge_sms: "Instagram sent a security code to your phone by SMS. Enter it below.",
+    challenge: "Instagram sent you a security code (e-mail or SMS). Enter it below."
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var codeShown = false;
+
+  function render(s) {
+    $("message").textContent = s.message || "";
+    var current = ORDER.indexOf(s.stage === "awaiting_code" ? "logging_in" : s.stage);
+    document.querySelectorAll(".steps li").forEach(function (li) {
+      var i = ORDER.indexOf(li.dataset.step);
+      li.className = i < current ? "done" : (i === current ? "active" : "");
+    });
+    if (s.following_count !== null) $("following-count").textContent = "(" + s.following_count + ")";
+    if (s.followers_count !== null) $("followers-count").textContent = "(" + s.followers_count + ")";
+
+    var awaiting = s.stage === "awaiting_code";
+    $("code-card").hidden = !awaiting;
+    if (awaiting && !codeShown) {
+      $("code-hint").textContent = HINTS[s.code_kind] || HINTS.challenge;
+      $("code").value = "";
+      $("code").focus();
+    }
+    codeShown = awaiting;
+
+    if (s.stage === "error") {
+      $("title").textContent = "Stopped";
+      $("error-text").textContent = s.error;
+      $("error-card").hidden = false;
+      return false;
+    }
+    if (s.stage === "done") {
+      $("title").textContent = "Done";
+      window.location.href = "{{ url_for('results') }}";
+      return false;
+    }
+    if (s.stage === "idle" && !s.running) {
+      window.location.href = "{{ url_for('index') }}";
+      return false;
+    }
+    return true;
+  }
+
+  function poll() {
+    fetch("{{ url_for('status') }}", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (s) { if (render(s)) setTimeout(poll, 1500); })
+      .catch(function () { setTimeout(poll, 3000); });
+  }
+
+  $("code-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var body = new URLSearchParams({ code: $("code").value, csrf_token: CSRF });
+    fetch("{{ url_for('code') }}", { method: "POST", body: body })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        $("code-error").hidden = res.ok;
+        if (!res.ok) $("code-error").textContent = res.error;
+        else $("code-card").hidden = true;
+      });
+  });
+
+  poll();
+})();
+</script>
+{% endblock %}

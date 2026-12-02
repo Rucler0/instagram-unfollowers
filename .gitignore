@@ -1,0 +1,18 @@
+# Secrets / personal data - never commit these
+session.json
+session.tmp
+results_cache.json
+results_cache.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Results · Instagram Unfollowers{% endblock %}
+{% block header_actions %}
+  <form class="inline" method="post" action="{{ url_for('logout') }}"
+        onsubmit="return confirm('Log out and delete the saved session and cached results?');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="secondary">Log out</button>
+  </form>
+{% endblock %}
+{% block content %}
+  <div class="card">
+    <div class="row" style="justify-content: space-between">
+      <div>
+        <h2 style="margin:0">@{{ username }}</h2>
+        <span class="muted small">Last updated {{ fetched_at }}</span>
+      </div>
+      {% if has_session %}
+      <form class="inline" method="post" action="{{ url_for('refresh') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Refresh</button>
+      </form>
+      {% else %}
+      <a class="button" href="{{ url_for('index') }}">Log in to refresh</a>
+      {% endif %}
+    </div>
+    <div class="stats">
+      <div><strong>{{ following_count }}</strong><span>Following</span></div>
+      <div><strong>{{ followers_count }}</strong><span>Followers</span></div>
+      <div class="highlight"><strong>{{ lists.not_following_back|length }}</strong><span>Not following back</span></div>
+      <div><strong>{{ lists.fans|length }}</strong><span>Fans</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="tabs" role="tablist">
+      {% for key, users in lists.items() %}
+      <button type="button" role="tab" class="tab{% if loop.first %} active{% endif %}" data-tab="{{ key }}"
+              aria-selected="{{ 'true' if loop.first else 'false' }}">
+        {{ labels[key] }} <span class="count">{{ users|length }}</span>
+      </button>
+      {% endfor %}
+    </div>
+    <p class="muted small" id="tab-help"></p>
+    <div class="row">
+      <input type="search" id="search" placeholder="Search by username or name" style="flex:1; min-width: 200px">
+      <a class="button secondary" id="csv-link" href="{{ url_for('results_csv', list='not_following_back') }}">Download CSV</a>
+    </div>
+
+    {% for key, users in lists.items() %}
+    <ul class="users" data-list="{{ key }}" {% if not loop.first %}hidden{% endif %}>
+      {% for user in users %}
+      <li data-search="{{ (user.username ~ ' ' ~ user.full_name)|lower }}">
+        <span class="avatar" aria-hidden="true">{{ (user.username or '?')[0]|upper }}</span>
+        <span class="who">
+          <a href="https://www.instagram.com/{{ user.username }}/" target="_blank" rel="noopener noreferrer">@{{ user.username }}</a>
+          {% if user.is_private %}<span class="badge">private</span>{% endif %}
+          {% if user.full_name %}<span class="muted small name">{{ user.full_name }}</span>{% endif %}
+        </span>
+      </li>
+      {% else %}
+      <li class="empty muted">Nobody here.</li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    <p class="muted small" id="no-match" hidden>No matches.</p>
+  </div>
+
+  <style>
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+    .stats div { background: var(--bg); border-radius: 10px; padding: 12px; text-align: center; }
+    .stats strong { display: block; font-size: 22px; }
+    .stats span { color: var(--muted); font-size: 13px; }
+    .stats .highlight strong { color: var(--accent); }
+    @media (max-width: 560px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+    .tab { background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+    .count { font-weight: 400; color: var(--muted); }
+    .users { list-style: none; padding: 0; margin: 12px 0 0; }
+    .users li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .users li:last-child { border-bottom: 0; }
+    .avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+              background: var(--bg); border: 1px solid var(--border); font-weight: 700; color: var(--muted); }
+    .who a { color: var(--text); font-weight: 600; text-decoration: none; }
+    .who a:hover { text-decoration: underline; }
+    .name { display: block; }
+    .badge { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; color: var(--muted); margin-left: 4px; }
+  </style>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var HELP = {
+    not_following_back: "Accounts you follow that don't follow you back.",
+    fans: "Accounts that follow you but you don't follow back."
+  };
+  var CSV_URL = "{{ url_for('results_csv') }}";
+  var search = document.getElementById("search");
+  var current = "not_following_back";
+
+  function filter() {
+    var q = search.value.trim().toLowerCase();
+    var list = document.querySelector('.users[data-list="' + current + '"]');
+    var visible = 0;
+    list.querySelectorAll("li[data-search]").forEach(function (li) {
+      var match = !q || li.dataset.search.indexOf(q) !== -1;
+      li.hidden = !match;
+      if (match) visible++;
+    });
+    document.getElementById("no-match").hidden = !q || visible > 0;
+  }
+
+  function show(key) {
+    current = key;
+    document.querySelectorAll(".tab").forEach(function (t) {
+      var on = t.dataset.tab === key;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".users").forEach(function (ul) { ul.hidden = ul.dataset.list !== key; });
+    document.getElementById("tab-help").textContent = HELP[key] || "";
+    document.getElementById("csv-link").href = CSV_URL + "?list=" + encodeURIComponent(key);
+    filter();
+  }
+
+  document.querySelectorAll(".tab").forEach(function (t) {
+    t.addEventListener("click", function () { show(t.dataset.tab); });
+  });
+  search.addEventListener("input", filter);
+  show(current);
+})();
+</script>
+{% endblock %}

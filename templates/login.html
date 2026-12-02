@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Log in · Instagram Unfollowers{% endblock %}
+{% block content %}
+  {% if has_session %}
+  <div class="card">
+    <h2>Saved session found</h2>
+    <p class="muted">You logged in before. Fetch fresh lists without typing your password again.</p>
+    <form method="post" action="{{ url_for('refresh') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Continue with saved session</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Log in to Instagram</h2>
+    <p class="muted small">
+      Your credentials go straight from this computer to Instagram. The password is kept in memory
+      only for the login and is never saved.
+    </p>
+    <form method="post" action="{{ url_for('login') }}" id="login-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required>
+      <p class="row" style="margin-top:16px">
+        <button type="submit" id="login-button">Log in and fetch lists</button>
+      </p>
+    </form>
+  </div>
+
+  <div class="card small muted">
+    <strong>Good to know</strong>
+    <ul>
+      <li>If you use two-factor authentication or Instagram sends you a security code, you'll be asked for it on the next screen.</li>
+      <li>Don't refresh too often — fetching large lists many times a day can get your account temporarily limited.</li>
+    </ul>
+  </div>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.getElementById("login-form").addEventListener("submit", function () {
+    var button = document.getElementById("login-button");
+    button.disabled = true;
+    button.textContent = "Starting...";
+  });
+</script>
+{% endblock %}
